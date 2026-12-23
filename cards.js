@@ -92,9 +92,11 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .lv i{flex:1;height:6px;background:var(--ln)}
 .lv .p{background:var(--hi)}
 .lv0{padding-right:12px}
-.lr{padding:5px 0}
+.lr{padding:2px 0}
 .lr .hi{float:right;font-size:13px;color:var(--hi)}
 .k .hide{display:none}
+.k .tb{display:flex;align-items:center;gap:2px;min-height:40px;font-size:14px;font-weight:600;color:var(--hi);text-decoration:underline;white-space:nowrap}
+.tn:empty{display:none}
 .nm{font-size:34px;line-height:1;font-weight:800;letter-spacing:-.02em}
 .wd{display:none}
 .k .fg{color:var(--mu)}
@@ -333,6 +335,12 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     }[result];
     return [name, text || toGo({ level, good })];
   };
+  // A link to a shared board, only if the page that loads this file passes an address
+  const boardLink = () =>
+    /^https:\/\/[^"<>\s]+$/.test(me.board || '')
+      ? `<a class="tb" href="${me.board}" target="_blank" rel="noopener">Team board${I('next')}</a>`
+      : '';
+  const boardNote = '<p class="mu tn" role="status"></p>';
   const units = () =>
     (me.units || []).map(([n, ...l]) => [
       n,
@@ -640,7 +648,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
           ? `<button data-a="pan" data-v="lvl" class="lb"><span class="f"><span class="x"><span class="mu">Your level</span><b class="h">${levelName(me.fluency.level)}</b></span>${I('next')}</span>${levelBar(me.fluency.level)}<span class="mu">${toGo(me.fluency)}</span></button>`
           : '') +
         (all.length
-          ? `<p><b class="nm">${all.filter((x) => me.done.includes(x[0])).length}</b> of ${all.length} lessons done</p><div>${U.map(([n, l]) => `<div class="f" style="line-height:1.45"><span class="x mu">${n}</span><span aria-hidden="true" class="f" style="gap:3px;width:87px">${l.map((x) => `<i class="sq ${me.done.includes(x[0]) ? 'p' : ''}"></i>`).join('')}</span></div>`).join('')}</div>`
+          ? `<div class="f"><p class="x"><b class="nm">${all.filter((x) => me.done.includes(x[0])).length}</b> of ${all.length} lessons done</p>${boardLink()}</div>${boardNote}<div>${U.map(([n, l]) => `<div class="f" style="line-height:1.45"><span class="x mu">${n}</span><span aria-hidden="true" class="f" style="gap:3px;width:87px">${l.map((x) => `<i class="sq ${me.done.includes(x[0]) ? 'p' : ''}"></i>`).join('')}</span></div>`).join('')}</div>`
           : secs([['Load my progress', 'My progress']])) +
         `<p class="h">Words to revisit${r.length ? ` (${r.length})` : ''}</p>` +
         (r.length
@@ -686,7 +694,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       `<p class="mu">${full ? `You've added ${OWN} words, so your list is full. Take one off first.` : changes() ? 'Your changes are saved when you finish.' : 'Add any word you want to practise again.'}</p>${wordRows(W)}`;
     const levelPanel = () => {
       const n = (me.fluency || {}).level || 1;
-      return `<div>${LEVELS.map(([t, x], i) => `<div class="w lr${i + 1 === n ? ' at' : ''}"><b>${i + 1}. ${t}</b>${i + 1 === n ? '<b class="hi">You are here</b>' : ''}<div class="mu">${x}</div></div>`).join('')}</div><p class="mu">It comes from free practice only. A good conversation has six replies, with no more than one unclear. Three good ones move you up. Three weak ones in a row, with three or more unclear, move you back one.</p><p class="mu">It’s a guide, not a test result. It judges your words, not your accent, and only you can see it.</p>`;
+      return `<div>${LEVELS.map(([t, x], i) => `<div class="w lr${i + 1 === n ? ' at' : ''}"><b>${i + 1}. ${t}</b>${i + 1 === n ? '<b class="hi">You are here</b>' : ''}<div class="mu">${x}</div></div>`).join('')}</div><p class="mu">It comes from free practice only. Good means no more than one unclear reply in six. Weak means three or more. Three good ones move you up, and three weak ones in a row move you back one.</p><p class="mu">It’s a guide to your words, not your accent, and not a test result. ${me.board ? 'It’s private, unless you choose to be shown on the team board. That shows moves up, never down.' : 'Only you can see it.'}</p>`;
     };
     const helpPanel = () =>
       `<p class="mu">You can type or say any of these in the chat.</p><div>${[
@@ -794,7 +802,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         const x = (v) =>
           `Finished ${id ? 'lesson ' + id : 'word practice'}. Needed help with: ${[...miss].join(' ') || 'nothing'}. Then: ${v}`;
         top = steps('');
-        body = `<div class="bd mn"><p class="h ok f">${I('tick')}${id ? 'Lesson finished' : 'Practice finished'}</p>${K ? `<p class="mu">The phrase to remember</p>${big(K[0], K[1])}<p class="mu">${K[2] || ''}</p>` : ''}<p ><b>Tap one to save your progress</b></p><div class="g">${[...(D.call ? [['Practise speaking', `Call ${id}`]] : []), ['Free practice'], ['Save and finish', 'Done for today']].map(([t, v]) => B(t, 'send', x(v || t), 'sec')).join('')}${B('Start again', 'again', '', 'sec')}</div></div>`;
+        body = `<div class="bd mn"><div class="f"><p class="h ok f x">${I('tick')}${id ? 'Lesson finished' : 'Practice finished'}</p>${id ? boardLink() : ''}</div>${boardNote}${K ? `<p class="mu">The phrase to remember</p>${big(K[0], K[1])}<p class="mu">${K[2] || ''}</p>` : ''}<p ><b>Tap one to save your progress</b></p><div class="g">${[...(D.call ? [['Practise speaking', `Call ${id}`]] : []), ['Free practice'], ['Save and finish', 'Done for today']].map(([t, v]) => B(t, 'send', x(v || t), 'sec')).join('')}${B('Start again', 'again', '', 'sec')}</div></div>`;
         foot = main('Next lesson', 'send', x('Next lesson'));
       } else if (s.k === 'wait') {
         const next = C.length ? 'The scene' : 'The rest';
@@ -917,7 +925,9 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       react(x.ok, s.r && (s.k === 'say' ? (x.ok ? x : s.o.find((y) => y.ok) || x).z : view(s).text));
     };
     m.onclick = (ev) => {
-      const b = ev.target.closest('button');
+      const b = ev.target.closest('button'),
+        note = ev.target.closest('.tb') && m.querySelector('.tn');
+      if (note) note.textContent = 'If nothing opens, type “team board” in the chat.';
       if (!b) return;
       const { a, v } = b.dataset;
       if (a === 'say') return say(v);
