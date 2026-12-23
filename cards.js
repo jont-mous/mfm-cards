@@ -79,6 +79,12 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .k button.un{min-height:40px}
 .sq{width:12px;height:12px;border:1.5px solid var(--hi)}
 .sq.p{background:var(--hi)}
+.wr{border-bottom:1px solid var(--ln);gap:4px;padding:2px 0}
+.k .wr .z,.k .wr .mu{line-height:1.2}
+.k .wr .sec{width:88px;min-height:40px;padding:2px;font-size:14px}
+.k .wr .sq{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--bg)}
+.wr.off .z{opacity:.45}
+.pg{text-align:center}
 .nm{font-size:34px;line-height:1;font-weight:800;letter-spacing:-.02em}
 .wd{display:none}
 .k .fg{color:var(--mu)}
@@ -122,6 +128,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 @media(prefers-reduced-motion:reduce){.k *{transition:none!important}.fy,.fn{animation:none;outline:3px solid var(--f)}.in,.k .sp .lo,.ld i{animation:none}}`;
   const paths = {
     back: 'M14 6l-6 6 6 6',
+    save: 'M7 4h10v16l-5-4-5 4z',
     flag: 'M6 21V4h12l-3 4.5 3 4.5H6',
     on: 'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
     off: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
@@ -244,10 +251,36 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
   const keep = (d) => {
     Object.assign(me, d);
     me.done = list(me.done) ? me.done : Object.keys(me.done || {});
-    me.missed = (me.missed || []).map(tri);
+    me.missed = (me.missed || []).map((w) => (list(w) || !w.own ? tri(w) : [w.zh, w.py, w.en, 'own']));
     try {
       localStorage.cardMe = JSON.stringify(me);
     } catch (e) {}
+  };
+  // Words to revisit. Changes wait in "off" and "add", and go with the next message the card sends, so
+  // several taps make one message. Words people add themselves are marked "own" and are never dropped.
+  const AUTO = 20, // other words on the list, newest first
+    OWN = 30;
+  const own = (w) => w[3] === 'own';
+  const isOff = (z) => (me.off || []).includes(z);
+  const listed = () => {
+    const add = me.add || [];
+    return [...add, ...(me.missed || []).filter((w) => !add.some((x) => x[0] === w[0]))];
+  };
+  const kept = () => listed().filter((w) => !isOff(w[0]));
+  const cap = (l) => {
+    let n = 0;
+    return l.filter((w) => own(w) || ++n <= AUTO);
+  };
+  const changes = () => (me.off || []).length + (me.add || []).length;
+  const post = (text) => {
+    load();
+    const add = me.add || [],
+      off = me.off || [];
+    if (changes()) {
+      text = `${text.replace(/\.$/, '')}. Word changes:${add.length ? ` add ${add.map((w) => w.slice(0, 3).join(' | ')).join('; ')}.` : ''}${off.length ? ` Take off ${off.join(' ')}.` : ''}`;
+      keep({ missed: cap(kept()), off: [], add: [] });
+    }
+    return sendPrompt(text);
   };
   const units = () =>
     (me.units || []).map(([n, ...l]) => [
@@ -264,7 +297,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 
   const run = (D, kind) => {
     const line = kind === 'line',
-      panel = { lessons: 'les', progress: 'pro', help: 'help' }[kind] || '',
+      panel = { lessons: 'les', progress: D.at === 'words' ? 'wds' : 'pro', help: 'help' }[kind] || '',
       lesson = kind === 'lesson',
       id = lesson && D.id ? String(D.id) : '';
     let W = (D.words || []).map(tri),
@@ -291,6 +324,9 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       pan = panel,
       unit,
       undo = '',
+      page = 0, // words to revisit: the page, the ticked words, and whether their own words are full
+      ticked = [],
+      full = false,
       flag = null, // the open flag: line, reason and note
       fin,
       asked = 0,
@@ -417,12 +453,13 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         mix(
           s.k === 'say'
             ? (C[s.n].replies || []).map((r) => ({ z: r.zh, p: r.py, e: r.en, ok: !r.no, to: r.to }))
-            : [s.i, ...mix([...W.keys()].filter((x) => x !== s.i)).slice(0, 2)].map((i) => ({
-                z: W[i][0],
-                p: W[i][1],
-                e: W[i][2],
-                ok: i === s.i,
-              })),
+            : [
+                W[s.i],
+                ...[
+                  ...mix(W.filter((w, i) => i !== s.i)),
+                  ...mix((me.missed || []).filter((w) => !W.some((x) => x[0] === w[0] || x[2] === w[2]))),
+                ].slice(0, 2),
+              ].map((w, i) => ({ z: w[0], p: w[1], e: w[2], ok: !i })),
         ));
     const after = (s) => {
       if (s.k !== 'say')
@@ -545,7 +582,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     const progressPanel = () => {
       const U = units(),
         all = ids(),
-        r = me.missed || [];
+        r = kept();
       if (!all.length && D.wait) return loading('Loading your progress. It will appear here.');
       return (
         (all.length
@@ -559,10 +596,40 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
               .join('')}</div><div class="wd">${r
               .slice(0, 5)
               .map((w) => row(w))
-              .join('')}</div>${secs([['Practise these words', 'Practise my words to revisit']])}`
-          : '<p class="mu">None yet. Words you need help with appear here.</p>')
+              .join('')}</div>`
+          : '<p class="mu">None right now. Words you need help with appear here, and you can add your own from any lesson.</p>') +
+        (listed().length
+          ? `${changes() ? '<p class="mu">Your changes aren’t saved yet. Tap “See all and edit” to save them.</p>' : ''}<div class="g">${B('See all and edit', 'pan', 'wds', 'sec')}${r.length ? B('Practise these words', 'send', 'Practise my words to revisit', 'sec') : ''}</div>`
+          : '')
       );
     };
+    // One row for each word, five to a page. Every tap can be undone until the changes are sent.
+    const wordRows = (l, tick) => {
+      const last = Math.max(0, Math.ceil(l.length / 5) - 1);
+      page = Math.min(page, last);
+      return `<div>${l
+        .slice(page * 5, page * 5 + 5)
+        .map(([z, p, e]) => {
+          const off = isOff(z),
+            add = (me.add || []).some((w) => w[0] === z),
+            on = (me.missed || []).some((w) => w[0] === z),
+            t = ticked.includes(z);
+          return `<div class="f wr${off ? ' off' : ''}">${tick ? B(`<i class="sq${t ? ' p' : ''}">${t ? I('tick') : ''}</i>`, 'tick', z, 'ic', `role="checkbox" aria-checked="${t}" aria-label="Practise ${z}" ${off || (!t && ticked.length > 5) ? 'disabled' : ''}`) : ''}<div class="x">${ruby(z, p)}<div class="mu">${off ? 'Coming off' : add ? 'Added' : e || ''}</div></div>${play(z)}${B(off || add ? 'Undo' : on ? 'I know this' : 'Add', 'word', z, 'sec')}</div>`;
+        })
+        .join('')}</div>${
+        last
+          ? `<div class="f pg">${B(I('back'), 'page', page - 1, 'ic', `aria-label="Earlier words" ${page ? '' : 'disabled'}`)}<span class="x mu">${page + 1} of ${last + 1}</span>${B(I('next'), 'page', page + 1, 'ic', `aria-label="More words" ${page < last ? '' : 'disabled'}`)}</div>`
+          : ''
+      }`;
+    };
+    const wordsPanel = () => {
+      const l = listed();
+      if (!l.length)
+        return '<p class="mu">None right now. Words you need help with appear here, and you can add your own from any lesson.</p>';
+      return `<p class="mu">Tick up to 6 to practise. “I know this” takes a word off.</p>${wordRows(l, true)}`;
+    };
+    const addPanel = () =>
+      `<p class="mu">${full ? `You've added ${OWN} words, so your list is full. Take one off first.` : changes() ? 'Your changes are saved when you finish.' : 'Add any word you want to practise again.'}</p>${wordRows(W)}`;
     const helpPanel = () =>
       `<p class="mu">You can type or say any of these in the chat.</p><div>${[
         ['How do I say …?', 'Get a word or phrase, and save it'],
@@ -631,12 +698,34 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         body = `<div class="bd">${flagPanel()}</div>`;
         foot = main('Send', 'fsend', '', flag.r == null || flag.i == null ? 'disabled' : '');
       } else if (pan) {
-        t = { les: 'Lessons', pro: 'Your progress', help: 'Help' }[pan];
-        body = `<div class="bd">${{ les: lessonsPanel, pro: progressPanel, help: helpPanel }[pan]()}</div>`;
-        foot =
-          panel && pan === panel && me.next && !(pan === 'les' && unit < 0)
-            ? main(`Continue: ${named(me.next)}`, 'send', `Lesson ${me.next}`)
-            : '';
+        t = {
+          les: 'Lessons',
+          pro: 'Your progress',
+          help: 'Help',
+          wds: `Words to revisit (${kept().length})`,
+          add: 'Words to revisit',
+        }[pan];
+        body = `<div class="bd">${{ les: lessonsPanel, pro: progressPanel, help: helpPanel, wds: wordsPanel, add: addPanel }[pan]()}</div>`;
+        const n = changes(),
+          save = `Save ${n} change${n > 1 ? 's' : ''}`;
+        if (pan === 'add') foot = main('Carry on', 'back');
+        else if (pan === 'wds')
+          foot = ticked.length
+            ? main(
+                `Practise ${ticked.length} word${ticked.length > 1 ? 's' : ''}`,
+                'send',
+                `Practise these words: ${ticked.join(' ')}`,
+              )
+            : n
+              ? main(save, 'send', 'Save my words')
+              : kept().length
+                ? main('Choose for me', 'send', 'Practise my words to revisit')
+                : '';
+        else
+          foot =
+            panel && pan === panel && me.next && !(pan === 'les' && unit < 0)
+              ? main(`Continue: ${named(me.next)}`, 'send', `Lesson ${me.next}`)
+              : '';
       } else if (s.k === 'list') {
         top = steps('list');
         body = `<div class="bd mn"><p class="mu${D.note ? '' : ' ct'}">${D.note || (C.length ? `${W.length} words, then a short scene` : `${W.length} words${D.wait && id ? ', then a short scene' : ' to practise'}`)}</p><div>${W.map((w, i) => row(w, w[3] && w[3].length ? `${B('Also said', 'open', 'also' + i, 'al')}${open === 'also' + i ? w[3].map((x) => x.join(' ')).join(', ') : ''}` : '')).join('')}</div></div>`;
@@ -724,9 +813,10 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         said = 1;
         heard = [Y && Y[0], D.word && D.word[0]].filter(Boolean);
       }
-      const nav = (n, t, i) => B(I(i) + t, 'pan', n, 'nb' + (pan === n ? ' on' : ''));
+      const nav = (n, t, i) =>
+        B(I(i) + t, 'pan', n, 'nb' + (pan === n || (pan === 'wds' && n === 'pro') ? ' on' : ''));
       const over = flag || (pan && pan !== panel);
-      m.innerHTML = `<div class="f hd">${B(I('back') + (over ? 'Back' : ''), 'back', '', over ? 'f bk' : 'ic', `aria-label="Back" ${over || (!pan && past.length) ? '' : 'disabled'}`)}<b class="x">${t}</b>${!flag && !pan && flagLines().length ? B(I('flag'), 'flag', '', 'ic fg', 'aria-label="Flag an issue" title="Flag an issue"') : ''}${B(I(mute ? 'off' : 'on'), 'mute', '', 'ic', `aria-label="Sound ${mute ? 'off' : 'on'}"`)}</div>${top}${body}${foot}${help}<div class="bt nv">${nav('les', 'Lessons', 'les')}${nav('pro', 'Progress', 'pro')}${nav('help', 'Help', 'help')}</div>`;
+      m.innerHTML = `<div class="f hd">${B(I('back') + (over ? 'Back' : ''), 'back', '', over ? 'f bk' : 'ic', `aria-label="Back" ${over || (!pan && past.length) ? '' : 'disabled'}`)}<b class="x">${t}</b>${lesson && W.length && !flag && !pan ? B(I('save'), 'pan', 'add', 'ic fg', 'aria-label="Words to revisit" title="Words to revisit"') : ''}${!flag && !pan && flagLines().length ? B(I('flag'), 'flag', '', 'ic fg', 'aria-label="Flag an issue" title="Flag an issue"') : ''}${B(I(mute ? 'off' : 'on'), 'mute', '', 'ic', `aria-label="Sound ${mute ? 'off' : 'on'}"`)}</div>${top}${body}${foot}${help}<div class="bt nv">${nav('les', 'Lessons', 'les')}${nav('pro', 'Progress', 'pro')}${nav('help', 'Help', 'help')}</div>`;
       const note = m.querySelector('textarea');
       if (note) {
         note.value = flag.n;
@@ -775,18 +865,25 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         if (cur.k === 'done' && !pan && id && !fin) {
           fin = 1;
           load();
+          const had = me.missed || [],
+            mark = (w) => (had.some((x) => x[0] === w[0] && own(x)) ? ['own'] : []);
           keep({
             done: [...new Set([...(me.done || []), id])],
             last: id,
-            missed: [
-              ...W.filter((w) => miss.has(w[0])).map((w) => w.slice(0, 3)),
-              ...(me.missed || []).filter((w) => !W.some((x) => x[0] === tri(w)[0])),
-            ].slice(0, 20),
+            off: (me.off || []).filter((z) => !miss.has(z)), // needing help since then puts it back
+            missed: cap([
+              ...W.filter((w) => miss.has(w[0])).map((w) => [...w.slice(0, 3), ...mark(w)]),
+              ...had.filter((w) => !miss.has(w[0]) && (own(w) || !W.some((x) => x[0] === w[0]))),
+            ]),
           });
           keep({ next: upNext(id) });
           store();
         }
-        return sendPrompt(v);
+        const changed = changes() || ticked.length;
+        ticked = [];
+        post(v);
+        if (changed) draw();
+        return;
       }
       if (a === 'undone') {
         undo = '';
@@ -804,7 +901,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         } catch (e) {}
         draw();
         store();
-        return sendPrompt(`Mark ${v} as not done`);
+        return post(`Mark ${v} as not done`);
       }
       if (a === 'flag') {
         flag = { i: flagLines().length > 1 ? null : 0, r: null, n: '' };
@@ -816,8 +913,22 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         const message = flagText();
         flag = null;
         draw();
-        return sendPrompt(message);
+        return post(message);
       }
+      if (a === 'word') {
+        const off = me.off || [],
+          add = me.add || [];
+        full = false;
+        if (isOff(v)) keep({ off: off.filter((z) => z !== v) });
+        else if (add.some((w) => w[0] === v)) keep({ add: add.filter((w) => w[0] !== v) });
+        else if ((me.missed || []).some((w) => w[0] === v)) keep({ off: [...off, v] });
+        else if (kept().filter(own).length < OWN)
+          keep({ add: [...add, [...W.find((w) => w[0] === v).slice(0, 3), 'own']] });
+        else full = true;
+        ticked = ticked.filter((z) => z !== v);
+      }
+      if (a === 'tick') ticked = ticked.includes(v) ? ticked.filter((z) => z !== v) : [...ticked, v];
+      if (a === 'page') page = +v;
       if (a === 'undo') undo = undo === v ? '' : v;
       if (a === 'unit') {
         unit = +v;
@@ -825,6 +936,8 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       }
       if (a === 'pan') {
         flag = null;
+        page = 0;
+        full = false;
         pan = v && pan !== v ? v : panel;
         undo = '';
         hush();
@@ -868,13 +981,13 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       }
       if (a === 'back') {
         if (flag) flag = null;
-        else if (pan) pan = panel;
+        else if (pan) pan = pan === 'wds' ? 'pro' : panel;
         else cur = past.pop();
         open = '';
         hush();
       }
       draw();
-      if (/^(pan|unit|list|practise|scene|next|back|again|check|hit|miss|flag)$/.test(a)) move();
+      if (/^(pan|page|unit|list|practise|scene|next|back|again|check|hit|miss|flag)$/.test(a)) move();
       store();
     };
     if (line) cur = scene(0);
