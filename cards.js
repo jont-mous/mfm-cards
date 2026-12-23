@@ -81,6 +81,11 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .sq.p{background:var(--hi)}
 .nm{font-size:34px;line-height:1;font-weight:800;letter-spacing:-.02em}
 .wd{display:none}
+.k .fg{color:var(--mu)}
+.fl{display:flex;flex-wrap:wrap;gap:6px}
+.k .fl .sec{padding:4px 10px}
+.k .sel{border:2px solid var(--hi);color:var(--hi)}
+.k textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1.5px solid var(--ln);border-radius:0;resize:vertical}
 .ld{height:4px;background:var(--ln);overflow:hidden}
 .ld i{display:block;height:100%;background:var(--hi);animation:ld 40s cubic-bezier(.1,.6,.3,1) both}
 @keyframes ld{0%{width:4%}to{width:94%}}
@@ -117,6 +122,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 @media(prefers-reduced-motion:reduce){.k *{transition:none!important}.fy,.fn{animation:none;outline:3px solid var(--f)}.in,.k .sp .lo,.ld i{animation:none}}`;
   const paths = {
     back: 'M14 6l-6 6 6 6',
+    flag: 'M6 21V4h12l-3 4.5 3 4.5H6',
     on: 'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
     off: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
     play: 'M8 5l11 7-11 7z',
@@ -285,6 +291,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       pan = panel,
       unit,
       undo = '',
+      flag = null, // the open flag: line, reason and note
       fin,
       asked = 0,
       level = '';
@@ -569,6 +576,39 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
           '',
         )}</div>${me.help ? `<a class="sec" href="${me.help}" target="_blank" rel="noopener">Open the help page</a>` : ''}<p class="mu">If nothing opens, type “help” in the chat.</p>`;
 
+    // "Flag an issue": pick a line and a reason, and the card sends them to the chat as a message.
+    // Practice questions hide the answer until they are answered, so the flag screen does too.
+    const reasons = ['Sounds unnatural', 'Wrong meaning', 'Wrong pinyin or tone', 'Something else'];
+    const flagLines = () => {
+      const s = cur;
+      let l = [];
+      if (s.k === 'list') l = W;
+      else if (P.includes(s)) {
+        const w = W[s.i];
+        l = [/^(gap|hear)$/.test(s.k) && !s.r ? [...w.slice(0, 3), 'This question'] : w];
+        if (w[4] && l[0] === w) l.push(w[4]);
+      } else if (s.k === 'say') {
+        const c = C[s.n];
+        l = [c, ...(c.replies || []), ...(line && Y ? [Y] : [])].map(tri);
+      } else if (s.k === 'sheet') l = [D.word, D.example, ...(D.words || []).map(tri)];
+      else if (s.k === 'done') l = [K];
+      return l
+        .filter((x, i) => x && x[0] && l.findIndex((y) => y && y[0] === x[0]) === i)
+        .map((x) => [x[0], x[1], x[2], typeof x[3] === 'string' ? x[3] : x[0]]);
+    };
+    const flagPanel = () => {
+      const l = flagLines();
+      const pickOne = (a, i, t, on) => B(t, a, i, 'sec' + (on ? ' sel' : ''), `aria-pressed="${on}"`);
+      return `${l.length > 1 ? `<p class="h">Which one?</p><div class="fl" lang="zh-CN">${l.map((x, i) => pickOne('fline', i, x[3], flag.i === i)).join('')}</div>` : `<p class="oz" lang="zh-CN">${l[0][3]}</p>`}<p class="h">What's wrong?</p><div class="g">${reasons.map((t, i) => pickOne('fwhy', i, t, flag.r === i)).join('')}</div><label class="mu">Add a note (optional)<textarea rows="2" maxlength="300"></textarea></label><p class="mu">The people who look after the lessons can read this. It doesn't show your name, but it isn't fully anonymous. Leave out customer details.</p>`;
+    };
+    const flagText = () => {
+      const [z, p, e] = flagLines()[flag.i],
+        where =
+          { list: 'words', say: line ? 'line' : 'scene', sheet: 'card', done: 'end' }[cur.k] || 'practice',
+        note = flag.n.replace(/\s+/g, ' ').trim();
+      return `Flag an issue. ${id ? `Lesson ${id}` : title}, ${where}. Line: ${z} | ${p || ''} | ${e || ''}. Reason: ${reasons[flag.r]}.${note ? ` Note: ${note}` : ''}`;
+    };
+
     const draw = () => {
       const s = cur,
         E = en[part(s)] !== false,
@@ -586,7 +626,11 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         foot = '',
         help = '',
         heard;
-      if (pan) {
+      if (flag) {
+        t = 'Flag an issue';
+        body = `<div class="bd">${flagPanel()}</div>`;
+        foot = main('Send', 'fsend', '', flag.r == null || flag.i == null ? 'disabled' : '');
+      } else if (pan) {
         t = { les: 'Lessons', pro: 'Your progress', help: 'Help' }[pan];
         body = `<div class="bd">${{ les: lessonsPanel, pro: progressPanel, help: helpPanel }[pan]()}</div>`;
         foot =
@@ -676,12 +720,18 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
           heard = line && Y ? [Y[0], v.text] : v.text;
         }
       }
-      if (s.k === 'sheet' && !pan && !said && (Y || D.word)) {
+      if (s.k === 'sheet' && !pan && !flag && !said && (Y || D.word)) {
         said = 1;
         heard = [Y && Y[0], D.word && D.word[0]].filter(Boolean);
       }
       const nav = (n, t, i) => B(I(i) + t, 'pan', n, 'nb' + (pan === n ? ' on' : ''));
-      m.innerHTML = `<div class="f hd">${B(I('back') + (pan && pan !== panel ? 'Back' : ''), 'back', '', pan && pan !== panel ? 'f bk' : 'ic', `aria-label="Back" ${(pan && pan !== panel) || (!pan && past.length) ? '' : 'disabled'}`)}<b class="x">${t}</b>${B(I(mute ? 'off' : 'on'), 'mute', '', 'ic', `aria-label="Sound ${mute ? 'off' : 'on'}"`)}</div>${top}${body}${foot}${help}<div class="bt nv">${nav('les', 'Lessons', 'les')}${nav('pro', 'Progress', 'pro')}${nav('help', 'Help', 'help')}</div>`;
+      const over = flag || (pan && pan !== panel);
+      m.innerHTML = `<div class="f hd">${B(I('back') + (over ? 'Back' : ''), 'back', '', over ? 'f bk' : 'ic', `aria-label="Back" ${over || (!pan && past.length) ? '' : 'disabled'}`)}<b class="x">${t}</b>${!flag && !pan && flagLines().length ? B(I('flag'), 'flag', '', 'ic fg', 'aria-label="Flag an issue" title="Flag an issue"') : ''}${B(I(mute ? 'off' : 'on'), 'mute', '', 'ic', `aria-label="Sound ${mute ? 'off' : 'on'}"`)}</div>${top}${body}${foot}${help}<div class="bt nv">${nav('les', 'Lessons', 'les')}${nav('pro', 'Progress', 'pro')}${nav('help', 'Help', 'help')}</div>`;
+      const note = m.querySelector('textarea');
+      if (note) {
+        note.value = flag.n;
+        note.oninput = () => (flag.n = note.value);
+      }
       // long lists close up to fit between the phone app's header and message box
       if (m.offsetWidth < 460 && m.offsetHeight > 550 && m.querySelector('.w'))
         m.querySelector('.bd').classList.add('lg');
@@ -756,12 +806,25 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         store();
         return sendPrompt(`Mark ${v} as not done`);
       }
+      if (a === 'flag') {
+        flag = { i: flagLines().length > 1 ? null : 0, r: null, n: '' };
+        hush();
+      }
+      if (a === 'fline') flag.i = +v;
+      if (a === 'fwhy') flag.r = +v;
+      if (a === 'fsend') {
+        const message = flagText();
+        flag = null;
+        draw();
+        return sendPrompt(message);
+      }
       if (a === 'undo') undo = undo === v ? '' : v;
       if (a === 'unit') {
         unit = +v;
         undo = '';
       }
       if (a === 'pan') {
+        flag = null;
         pan = v && pan !== v ? v : panel;
         undo = '';
         hush();
@@ -804,13 +867,14 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         reset();
       }
       if (a === 'back') {
-        if (pan) pan = panel;
+        if (flag) flag = null;
+        else if (pan) pan = panel;
         else cur = past.pop();
         open = '';
         hush();
       }
       draw();
-      if (/^(pan|unit|list|practise|scene|next|back|again|check|hit|miss)$/.test(a)) move();
+      if (/^(pan|unit|list|practise|scene|next|back|again|check|hit|miss|flag)$/.test(a)) move();
       store();
     };
     if (line) cur = scene(0);
@@ -836,7 +900,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         if (came) clearInterval(timer);
         if (came || (late() && !slow)) {
           slow = late();
-          draw();
+          if (!flag) draw(); // keep what the person is typing
           store();
         }
       }, 400);
