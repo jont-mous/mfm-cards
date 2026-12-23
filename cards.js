@@ -85,6 +85,16 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .k .wr .sq{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--bg)}
 .wr.off .z{opacity:.45}
 .pg{text-align:center}
+.k .lb{display:block;width:100%;border:1.5px solid var(--ln);padding:6px 6px 6px 12px}
+.lb .h,.lb .mu{display:block;line-height:1.3}
+.lb>.mu{font-size:13px}
+.lv{display:flex;gap:4px;margin:6px 6px 6px 0}
+.lv i{flex:1;height:6px;background:var(--ln)}
+.lv .p{background:var(--hi)}
+.lv0{padding-right:12px}
+.lr{padding:5px 0}
+.lr .hi{float:right;font-size:13px;color:var(--hi)}
+.k .hide{display:none}
 .nm{font-size:34px;line-height:1;font-weight:800;letter-spacing:-.02em}
 .wd{display:none}
 .k .fg{color:var(--mu)}
@@ -281,6 +291,47 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       keep({ missed: cap(kept()), off: [], add: [] });
     }
     return sendPrompt(text);
+  };
+  // The fluency level: a private guide from free conversations. The chat works it out and passes it in "me".
+  const LEVELS = [
+    ['Finding your feet', 'You can greet people and say when you’re stuck'],
+    ['Getting by', 'You can handle short exchanges with some help'],
+    ['Holding your own', 'You can get through a familiar work chat with little help'],
+    ['In the flow', 'You can cope when the conversation goes off script'],
+    ['Like a local', 'You can talk about almost anything, naturally'],
+  ];
+  const levelName = (n) => (LEVELS[n - 1] || LEVELS[0])[0];
+  const levelBar = (n) =>
+    `<div class="lv" aria-hidden="true">${LEVELS.map((x, i) => `<i class="${i < n ? 'p' : ''}"></i>`).join('')}</div>`;
+  const toGo = ({ level, good }) => {
+    const n = 3 - (good || 0);
+    return level > 4
+      ? 'You’re at the top level.'
+      : `${n} more good conversation${n > 1 ? 's' : ''} to reach ${levelName(level + 1)}`;
+  };
+  // What the end of a conversation says about it. "result" and "moved" come from the chat.
+  const levelNews = ({ level, good, weak, result, moved, clear, of }) => {
+    const name = levelName(level),
+      score = of ? `${clear} of ${of} replies were clear. ` : '';
+    if (moved === 'up')
+      return [
+        `You’ve reached ${name}`,
+        `${score}${LEVELS[level - 1][1]}. The next conversations will stretch you a little more.`,
+      ];
+    if (moved === 'down')
+      return [
+        `Let’s firm up ${name}`,
+        `${score}You haven’t lost anything you’ve learned. The next conversations will be a little easier, and three good ones bring you back up.`,
+      ];
+    const text = {
+      good: `${score}That was a good one. ${toGo({ level, good })}${level > 4 ? '' : '.'}`,
+      steady: `${score}You got through it. One or no unclear replies makes a good one.`,
+      weak: `${score}That was a tricky one, and tricky ones show you what to practise.${weak > 1 && level > 1 ? ` If the next one is as tricky, we’ll firm up ${levelName(level - 1)} first.` : ''}`,
+      harder: `${score}That was harder than your level, so it doesn’t count against you.`,
+      easier: `${score}That was easier than your level, so your level stays the same.`,
+      short: 'That was too short to count towards your level.',
+    }[result];
+    return [name, text || toGo({ level, good })];
   };
   const units = () =>
     (me.units || []).map(([n, ...l]) => [
@@ -585,21 +636,24 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         r = kept();
       if (!all.length && D.wait) return loading('Loading your progress. It will appear here.');
       return (
+        (me.fluency && me.fluency.level
+          ? `<button data-a="pan" data-v="lvl" class="lb"><span class="f"><span class="x"><span class="mu">Your level</span><b class="h">${levelName(me.fluency.level)}</b></span>${I('next')}</span>${levelBar(me.fluency.level)}<span class="mu">${toGo(me.fluency)}</span></button>`
+          : '') +
         (all.length
           ? `<p><b class="nm">${all.filter((x) => me.done.includes(x[0])).length}</b> of ${all.length} lessons done</p><div>${U.map(([n, l]) => `<div class="f" style="line-height:1.45"><span class="x mu">${n}</span><span aria-hidden="true" class="f" style="gap:3px;width:87px">${l.map((x) => `<i class="sq ${me.done.includes(x[0]) ? 'p' : ''}"></i>`).join('')}</span></div>`).join('')}</div>`
           : secs([['Load my progress', 'My progress']])) +
         `<p class="h">Words to revisit${r.length ? ` (${r.length})` : ''}</p>` +
         (r.length
-          ? `<div class="f nw" style="flex-wrap:wrap;gap:4px 14px">${r
+          ? `<div class="f nw${me.fluency && me.fluency.level ? ' hide' : ''}" style="flex-wrap:wrap;gap:4px 14px">${r
               .slice(0, 5)
               .map((w) => ruby(w[0], w[1], 's'))
               .join('')}</div><div class="wd">${r
-              .slice(0, 5)
+              .slice(0, me.fluency ? 3 : 5)
               .map((w) => row(w))
               .join('')}</div>`
           : '<p class="mu">None right now. Words you need help with appear here, and you can add your own from any lesson.</p>') +
         (listed().length
-          ? `${changes() ? '<p class="mu">Your changes aren’t saved yet. Tap “See all and edit” to save them.</p>' : ''}<div class="g">${B('See all and edit', 'pan', 'wds', 'sec')}${r.length ? B('Practise these words', 'send', 'Practise my words to revisit', 'sec') : ''}</div>`
+          ? `${changes() ? '<p class="mu">Your changes aren’t saved yet. Tap “See all and edit” to save them.</p>' : ''}<div class="g">${B('See all and edit', 'pan', 'wds', 'sec')}${r.length ? B('Practise these', 'send', 'Practise my words to revisit', 'sec') : ''}</div>`
           : '')
       );
     };
@@ -630,6 +684,10 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     };
     const addPanel = () =>
       `<p class="mu">${full ? `You've added ${OWN} words, so your list is full. Take one off first.` : changes() ? 'Your changes are saved when you finish.' : 'Add any word you want to practise again.'}</p>${wordRows(W)}`;
+    const levelPanel = () => {
+      const n = (me.fluency || {}).level || 1;
+      return `<div>${LEVELS.map(([t, x], i) => `<div class="w lr${i + 1 === n ? ' at' : ''}"><b>${i + 1}. ${t}</b>${i + 1 === n ? '<b class="hi">You are here</b>' : ''}<div class="mu">${x}</div></div>`).join('')}</div><p class="mu">It comes from free practice only. A good conversation has six replies, with no more than one unclear. Three good ones move you up. Three weak ones in a row, with three or more unclear, move you back one.</p><p class="mu">It’s a guide, not a test result. It judges your words, not your accent, and only you can see it.</p>`;
+    };
     const helpPanel = () =>
       `<p class="mu">You can type or say any of these in the chat.</p><div>${[
         ['How do I say …?', 'Get a word or phrase, and save it'],
@@ -704,11 +762,13 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
           help: 'Help',
           wds: `Words to revisit (${kept().length})`,
           add: 'Words to revisit',
+          lvl: 'Your level',
         }[pan];
-        body = `<div class="bd">${{ les: lessonsPanel, pro: progressPanel, help: helpPanel, wds: wordsPanel, add: addPanel }[pan]()}</div>`;
+        body = `<div class="bd">${{ les: lessonsPanel, pro: progressPanel, help: helpPanel, wds: wordsPanel, add: addPanel, lvl: levelPanel }[pan]()}</div>`;
         const n = changes(),
           save = `Save ${n} change${n > 1 ? 's' : ''}`;
         if (pan === 'add') foot = main('Carry on', 'back');
+        else if (pan === 'lvl') foot = main('Start a conversation', 'send', 'Free practice');
         else if (pan === 'wds')
           foot = ticked.length
             ? main(
@@ -771,8 +831,9 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       } else if (s.k === 'sheet') {
         const b = D.buttons || [],
           f = D.foot,
-          h = b[0];
-        body = `<div class="bd">${Y ? box(D.fixed ? 'A natural way to say it' : 'You said', Y) : ''}${D.ok ? `<p class="h ok f">${I('tick')}${D.ok}</p>` : ''}${D.bad ? `<p class="h no f">${I('no')}${D.bad}</p>` : ''}${D.note ? `<p>${D.note}</p>` : ''}${D.word ? `<div class="f"><div class="x">${big(D.word[0], D.word[1])}<p class="mu">${D.word[2] || ''}</p></div>${play(D.word[0])}</div>` : ''}${D.example ? box('Example', D.example) : ''}${D.head ? `<p class="h">${D.head}</p>` : ''}${W.length ? `<div>${W.map((w) => row(w)).join('')}</div>` : ''}${(D.options || []).map(([t, v]) => B(t, 'send', v || t, 'opt')).join('')}${D.small ? `<p class="mu">${D.small}</p>` : ''}${secs(f ? b : b.slice(1))}${f ? `<div class="rp">${f}${I('down')}</div>` : ''}</div>`;
+          h = (D.options || []).length ? 0 : b[0], // with choices to make, no button stands out
+          news = D.fluency && levelNews(D.fluency);
+        body = `<div class="bd">${Y ? box(D.fixed ? 'A natural way to say it' : 'You said', Y) : ''}${D.ok ? `<p class="h ok f">${I('tick')}${D.ok}</p>` : ''}${D.bad ? `<p class="h no f">${I('no')}${D.bad}</p>` : ''}${news ? `<div class="bx lv0"><p class="mu">Your level</p><p class="h">${news[0]}</p>${levelBar(D.fluency.level)}<p class="mu">${news[1]}</p></div>` : ''}${D.note ? `<p>${D.note}</p>` : ''}${D.word ? `<div class="f"><div class="x">${big(D.word[0], D.word[1])}<p class="mu">${D.word[2] || ''}</p></div>${play(D.word[0])}</div>` : ''}${D.example ? box('Example', D.example) : ''}${D.head ? `<p class="h">${D.head}</p>` : ''}${W.length ? `<div>${W.map((w) => row(w)).join('')}</div>` : ''}${(D.options || []).map(([t, v]) => B(t, 'send', v || t, 'opt')).join('')}${D.small ? `<p class="mu">${D.small}</p>` : ''}${secs(f || !h ? b : b.slice(1))}${f ? `<div class="rp">${f}${I('down')}</div>` : ''}</div>`;
         foot = h && !f ? main(h[0], 'send', h[1] || h[0]) : '';
       } else {
         const v = view(s),
@@ -814,7 +875,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         heard = [Y && Y[0], D.word && D.word[0]].filter(Boolean);
       }
       const nav = (n, t, i) =>
-        B(I(i) + t, 'pan', n, 'nb' + (pan === n || (pan === 'wds' && n === 'pro') ? ' on' : ''));
+        B(I(i) + t, 'pan', n, 'nb' + (pan === n || (/^(wds|lvl)$/.test(pan) && n === 'pro') ? ' on' : ''));
       const over = flag || (pan && pan !== panel);
       m.innerHTML = `<div class="f hd">${B(I('back') + (over ? 'Back' : ''), 'back', '', over ? 'f bk' : 'ic', `aria-label="Back" ${over || (!pan && past.length) ? '' : 'disabled'}`)}<b class="x">${t}</b>${lesson && W.length && !flag && !pan ? B(I('save'), 'pan', 'add', 'ic fg', 'aria-label="Words to revisit" title="Words to revisit"') : ''}${!flag && !pan && flagLines().length ? B(I('flag'), 'flag', '', 'ic fg', 'aria-label="Flag an issue" title="Flag an issue"') : ''}${B(I(mute ? 'off' : 'on'), 'mute', '', 'ic', `aria-label="Sound ${mute ? 'off' : 'on'}"`)}</div>${top}${body}${foot}${help}<div class="bt nv">${nav('les', 'Lessons', 'les')}${nav('pro', 'Progress', 'pro')}${nav('help', 'Help', 'help')}</div>`;
       const note = m.querySelector('textarea');
@@ -981,7 +1042,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       }
       if (a === 'back') {
         if (flag) flag = null;
-        else if (pan) pan = pan === 'wds' ? 'pro' : panel;
+        else if (pan) pan = /^(wds|lvl)$/.test(pan) ? 'pro' : panel;
         else cur = past.pop();
         open = '';
         hush();
@@ -997,6 +1058,10 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     try {
       old = localStorage[slot];
     } catch (e) {}
+    if (D.fluency && !old) {
+      const { level, good, weak } = D.fluency;
+      keep({ fluency: { level, good, weak } });
+    }
     if (D.me && !old) keep(D.me);
     try {
       restore();
