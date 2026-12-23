@@ -106,6 +106,8 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .k textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1.5px solid var(--ln);border-radius:0;resize:vertical}
 .ld{height:4px;background:var(--ln);overflow:hidden}
 .ld i{display:block;height:100%;background:var(--hi);animation:ld 40s cubic-bezier(.1,.6,.3,1) both}
+.k.wt{border-top:0;padding:8px 12px 10px;font-size:14px}.wt i{display:block;height:6px;margin-top:6px;background:var(--ac);animation:wt 25s cubic-bezier(.1,.6,.3,1) both}
+@keyframes wt{0%{width:2%}to{width:92%}}
 @keyframes ld{0%{width:4%}to{width:94%}}
 .fy,.fn{animation:f .7s;--f:var(--ok)}
 .fn{--f:var(--no)}
@@ -137,7 +139,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
 .nm{font-size:52px}
 .wd{display:block}.nw{display:none!important}
 }
-@media(prefers-reduced-motion:reduce){.k *{transition:none!important}.fy,.fn{animation:none;outline:3px solid var(--f)}.in,.k .sp .lo,.ld i{animation:none}}`;
+@media(prefers-reduced-motion:reduce){.k *{transition:none!important}.wt i{animation:none!important;width:60%}.fy,.fn{animation:none;outline:3px solid var(--f)}.in,.k .sp .lo,.ld i{animation:none}}`;
   const paths = {
     back: 'M14 6l-6 6 6 6',
     save: 'M7 4h10v16l-5-4-5 4z',
@@ -284,6 +286,23 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     return l.filter((w) => own(w) || ++n <= AUTO);
   };
   const changes = () => (me.off || []).length + (me.add || []).length;
+  // After a tap, a loading bar shows until the next card arrives. "cardWait" holds the time and which card was
+  // tapped, because the app restarts the cards when a message is sent.
+  const waiting = (v) => {
+    try {
+      if (v === undefined) return JSON.parse(localStorage.cardWait || '[]');
+      localStorage.cardWait = v ? JSON.stringify(v) : '';
+    } catch (e) {}
+    return v || [];
+  };
+  // When a card last loaded. In the first seconds after a tap, that is only the app restarting this one.
+  const shown = () => {
+    try {
+      return +localStorage.cardAt || 0;
+    } catch (e) {
+      return 0;
+    }
+  };
   const post = (text) => {
     load();
     const add = me.add || [],
@@ -392,8 +411,8 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       level = '';
     // the app's own button styles stop at a shadow root
     const root = el.shadowRoot || el.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${css}</style><div></div>`;
-    const m = root.lastChild;
+    root.innerHTML = `<style>${css}</style><div></div><div role="status"></div>`;
+    const m = root.children[1];
 
     // The words card is already on screen: hand it the rest of the lesson, and show one line here.
     if (D.start) {
@@ -454,6 +473,45 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         [D.turn, Y[0], line && D.zh, !lesson && D.note, D.at] +
         JSON.stringify(D.me || ''),
       key = (s) => (s.k === 'say' ? 's' + s.n : P.includes(s) ? 'p' + P.indexOf(s) : s.k);
+    const bar = root.children[2];
+    let ticker;
+    const showBar = () => {
+      clearInterval(ticker);
+      const look = () => {
+        const [at, whose, last] = waiting(),
+          age = Date.now() - at;
+        const on = whose === slot && age < (last ? 15e3 : 18e4) && !(shown() - at > 5e3),
+          slow = on && age > 45e3;
+        if (!on) clearInterval(ticker);
+        const now = on ? (slow ? 'slow' : 'on') : '';
+        if (bar.dataset.now === now) return;
+        bar.dataset.now = now;
+        bar.className = on ? 'k wt' + theme() : '';
+        bar.innerHTML = slow
+          ? 'This is taking longer than usual. If nothing appears, tap the button again.'
+          : on
+            ? `Loading…<i style="animation-delay:-${age}ms"></i>`
+            : '';
+      };
+      delete bar.dataset.now;
+      look();
+      if (bar.dataset.now) ticker = setInterval(look, 300);
+    };
+    const send = (text) => {
+      waiting([Date.now(), slot, / Then: Done for today|^Done for today/.test(text)]);
+      showBar();
+      const failed = () => {
+        waiting(0);
+        showBar();
+      };
+      try {
+        const r = post(text);
+        if (r && r.catch) r.catch(failed);
+        return r;
+      } catch (e) {
+        failed();
+      }
+    };
     const store = () => {
       try {
         localStorage[slot] = JSON.stringify([
@@ -952,7 +1010,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         }
         const changed = changes() || ticked.length;
         ticked = [];
-        post(v);
+        send(v);
         if (changed) draw();
         return;
       }
@@ -972,7 +1030,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         } catch (e) {}
         draw();
         store();
-        return post(`Mark ${v} as not done`);
+        return send(`Mark ${v} as not done`);
       }
       if (a === 'flag') {
         flag = { i: flagLines().length > 1 ? null : 0, r: null, n: '' };
@@ -984,7 +1042,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
         const message = flagText();
         flag = null;
         draw();
-        return post(message);
+        return send(message);
       }
       if (a === 'word') {
         const off = me.off || [],
@@ -1068,6 +1126,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
     try {
       old = localStorage[slot];
     } catch (e) {}
+    if (!old) waiting(0); // a new card ends the wait
     if (D.fluency && !old) {
       const { level, good, weak } = D.fluency;
       keep({ fluency: { level, good, weak } });
@@ -1081,6 +1140,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       draw();
     }
     store();
+    showBar();
     if (D.wait) {
       let slow;
       const timer = setInterval(() => {
@@ -1098,6 +1158,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
   window.showCard = (kind, data, mine) => {
     try {
       localStorage.cardReady = 1;
+      localStorage.cardAt = Date.now();
     } catch (e) {}
     load();
     if (mine && !me.units) keep(mine);
