@@ -214,24 +214,65 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
   try {
     mute = localStorage.cardMute === '1';
   } catch (e) {}
+  // One sound at a time, across all the cards on the page. "cardSay" holds which card is speaking and since when.
+  const self = Math.random().toString(36).slice(2);
+  let talking = 0;
+  const speaker = (v) => {
+    try {
+      if (v === undefined) return JSON.parse(localStorage.cardSay || '[]');
+      localStorage.cardSay = v ? JSON.stringify(v) : '';
+    } catch (e) {}
+    return [];
+  };
   const hush = () => {
     clearTimeout(timer);
+    talking = 0;
     try {
       speechSynthesis.cancel();
     } catch (e) {}
   };
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'cardSay' && e.newValue && speaker()[0] !== self && talking) hush();
+  });
   const say = (t, rate = 0.85) => {
     hush();
     if (mute) return;
+    const [who, since] = speaker();
+    speaker([self, Date.now()]);
+    const turn = (talking = Date.now() + Math.random());
+    const speak = () => {
+      try {
+        const v = speechSynthesis.getVoices().find((x) => /^zh[-_](CN|Hans)/i.test(x.lang));
+        const all = [t].flat();
+        all.forEach((x, i) => {
+          const u = new SpeechSynthesisUtterance(x.replace(/…+/g, ''));
+          u.lang = 'zh-CN';
+          if (v) u.voice = v;
+          u.rate = rate;
+          if (i === all.length - 1)
+            u.onend = () => {
+              if (talking !== turn) return;
+              talking = 0;
+              if (speaker()[0] === self) speaker(0);
+            };
+          speechSynthesis.speak(u);
+        });
+      } catch (e) {}
+    };
+    // give another card that is speaking a moment to stop, so that it doesn't stop this one instead
+    if (who && who !== self && Date.now() - since < 2e4) timer = setTimeout(speak, 150);
+    else speak();
+  };
+  // When a chat is opened again, the app loads all its cards at once and may have forgotten what they had
+  // played. A card only speaks by itself if it arrives later than the first card, and not along with others.
+  let quiet = true;
+  const arrival = () => {
     try {
-      const v = speechSynthesis.getVoices().find((x) => /^zh[-_](CN|Hans)/i.test(x.lang));
-      [t].flat().forEach((x) => {
-        const u = new SpeechSynthesisUtterance(x.replace(/…+/g, ''));
-        u.lang = 'zh-CN';
-        if (v) u.voice = v;
-        u.rate = rate;
-        speechSynthesis.speak(u);
-      });
+      const now = Date.now(),
+        first = +(localStorage.cardFrom || localStorage.cardAt),
+        last = +localStorage.cardAt;
+      if (!localStorage.cardFrom) localStorage.cardFrom = first || now;
+      quiet = !first || now - first < 6e3 || now - last < 1500;
     } catch (e) {}
   };
   const react = (good, t) => {
@@ -535,6 +576,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       const [p, c, at, before, ms, y, e, h, a, u, f, q, l] = JSON.parse(localStorage[slot]);
       const step = (x) => (/^[sp]\d/.test(x) ? (x[0] === 's' ? c : p)[x.slice(1)] : { k: x });
       P = p;
+      scenes.length = 0; // a line card has already made a new one
       scenes.push(...c);
       past = before.map(step);
       cur = step(at);
@@ -952,7 +994,8 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
       // long lists close up to fit between the phone app's header and message box
       if (m.offsetWidth < 460 && m.offsetHeight > 550 && m.querySelector('.w'))
         m.querySelector('.bd').classList.add('lg');
-      if (heard) say(heard);
+      if (heard && !quiet) say(heard);
+      quiet = false; // from here on, the person is using this card
     };
     const move = () => m.querySelector('.bd').classList.add('in');
     const go = (s) => {
@@ -1156,6 +1199,7 @@ font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);back
   };
   // kind is "lesson", "line", "sheet", "lessons", "progress", "help" or "welcome"
   window.showCard = (kind, data, mine) => {
+    arrival();
     try {
       localStorage.cardReady = 1;
       localStorage.cardAt = Date.now();
